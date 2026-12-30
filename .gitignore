@@ -1,0 +1,38 @@
+# KDevelop
+*.kdev4
+.kdev4/
+
+# Build directories
+/build/
+/build-*/
+/cmake-build-*/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+CMakeUserPresets.json
+
+# Compiler and linker artifacts
+*.o
+*.a
+*.so
+*.so.*
+*.out
+
+# Tooling caches
+.cache/
+
+# Qt Creator user settings
+*.user
+*.user.*
+
+# Editor temporary files
+*~
+*.swp
+*.swo
+
+# Crash dumps
+core
+core.*

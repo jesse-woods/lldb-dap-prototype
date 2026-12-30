@@ -1,6 +1,25 @@
+#include "dap_processor/DapProcessor.h"
 #include <iostream>
+#include <QProcess>
+
+#include <QCoreApplication>
+
+
+
+void onProcessStarted();
 
 int main(int argc, char **argv) {
-    std::cout << "Hello, world!" << std::endl;
-    return 0;
+
+    //Event Loop instantiation
+    QCoreApplication q_core(argc, argv);
+    DapProcessor processor;
+
+    processor.launch();
+
+
+
+    //start loop (Begin listening for signals)
+    return q_core.exec();
+
 }
+
