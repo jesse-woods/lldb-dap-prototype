@@ -17,7 +17,6 @@ int main(int argc, char **argv) {
     processor.launch();
 
 
-
     //start loop (Begin listening for signals)
     return q_core.exec();
 

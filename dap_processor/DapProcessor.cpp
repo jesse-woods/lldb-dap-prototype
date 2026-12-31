@@ -1,33 +1,37 @@
-
 #include "DapProcessor.h"
 #include <QDebug>
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QByteArray>
+#include <QTimer>
+#include <QCoreApplication>
+
+
 
 DapProcessor::DapProcessor(QObject *parent):QObject(parent), m_process(new QProcess(this)) {
     // Connect the started() signal to your custom slot
     connect(m_process, &QProcess::started, this, &DapProcessor::onProcessStarted);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &DapProcessor::onDataReceived);
+    connect(m_process, &QProcess::finished, this, &DapProcessor::onQuit);
 }
 
-void DapProcessor::launch()
-{
+void DapProcessor::launch() {
     // Start your external program
     m_process->start("lldb-dap");
 }
-
+void DapProcessor::shutdown(){
+    m_process->write(prepareDapRequest(getSessionDisconnect()));
+}
 void DapProcessor::onProcessStarted() {
     qDebug() << "Process successfully started! PID:" << m_process->processId();
     m_process->write(prepareDapRequest(getSessionStart()));
 }
 void DapProcessor::onDataReceived(){
-    handleResponse();
+    handleResponse(m_process->readAllStandardOutput());
 }
-
-/*------------------------------------------------
+/*--------------------------------------------------------
  * Starts LLDB-DAP session
- * -----------------------------------------------*/
+ * ------------------------------------------------------*/
 QJsonObject DapProcessor::getSessionStart(){
     return QJsonObject{
         {"seq", 1},
@@ -43,7 +47,19 @@ QJsonObject DapProcessor::getSessionStart(){
         }}
     };
 }
-/*--------------------------------------------------------f
+QJsonObject DapProcessor::getSessionDisconnect(){
+    return QJsonObject{
+        {"seq", 2},
+        {"type", "request"},
+        {"command", "disconnect"},
+        {"arguments", QJsonObject{
+            {"restart", false},
+            {"terminateDebuggee", true},
+            {"suspendDebuggee", false}
+        }}
+    };
+}
+/*---------------------------------------------------------
  * Prepares JSON request for DAP protocol.
  * Prepends "Content-Length: <size-in-bytes> \r\n\r\n"
  * to JSON document and transforms to byte array.
@@ -56,7 +72,43 @@ QByteArray DapProcessor::prepareDapRequest(const QJsonObject& request){
     header.append("\r\n\r\n");
     return payload.prepend(header);
 }
-void DapProcessor::handleResponse(){
+void DapProcessor::handleResponse(const QByteArray input){
     qDebug() << "Response recieved!!";
-    qDebug().noquote() << m_process->readAllStandardOutput();
+    qDebug().noquote() << input;
+    QJsonObject response = deserialize(input);
+    if (response.value("type").toString() != "response" || !response.value("success").toBool()) {
+        return;
+    }
+    if(response.value("command").toString() == "initialize"){
+        m_session.emplace(response);
+        qDebug() << "Session successfully initialized";
+        QTimer::singleShot(5000, this, &DapProcessor::shutdown);
+
+        return;
+    }
+
+    if(response.value("command").toString() == "disconnect"){
+        qDebug()<< "Received disconnect";
+        m_process->closeWriteChannel();
+    }
+
+}
+QJsonObject DapProcessor::deserialize(const QByteArray& input){
+    qsizetype headerEnd = input.indexOf("\r\n\r\n");
+    if (headerEnd == -1) {
+        qDebug() << "Incomplete DAP header";
+        return{};
+    }
+    QByteArray payload = input.mid(headerEnd + 4);
+    QJsonParseError error{};
+    QJsonDocument temp = QJsonDocument::fromJson(payload, &error);
+    if(error.error != QJsonParseError::NoError || temp.isNull() || !temp.isObject()){
+        qDebug() << "JSON parsing failed:" << error.errorString();
+        return {};
+    }
+    return temp.object();
+}
+void DapProcessor::onQuit(){
+    m_session.reset();
+    QCoreApplication::quit();
 }
