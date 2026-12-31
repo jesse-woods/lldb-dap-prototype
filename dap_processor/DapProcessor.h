@@ -19,10 +19,11 @@ private slots:
 
 private:
     QProcess *m_process;
+    QByteArray m_receiveBuffer;
     std::optional<DapSession> m_session;
-    void handleResponse(const QByteArray);
+    void handleResponse(QByteArray&);
     QJsonObject getSessionStart();
     QJsonObject getSessionDisconnect();
     QByteArray prepareDapRequest(const QJsonObject&);
-    QJsonObject deserialize(const QByteArray&);
+    QJsonObject deserialize(QByteArray&);
 };

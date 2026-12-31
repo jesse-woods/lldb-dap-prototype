@@ -27,7 +27,8 @@ void DapProcessor::onProcessStarted() {
     m_process->write(prepareDapRequest(getSessionStart()));
 }
 void DapProcessor::onDataReceived(){
-    handleResponse(m_process->readAllStandardOutput());
+    m_receiveBuffer.append(m_process->readAllStandardOutput());
+    handleResponse(m_receiveBuffer);
 }
 /*--------------------------------------------------------
  * Starts LLDB-DAP session
@@ -72,34 +73,39 @@ QByteArray DapProcessor::prepareDapRequest(const QJsonObject& request){
     header.append("\r\n\r\n");
     return payload.prepend(header);
 }
-void DapProcessor::handleResponse(const QByteArray input){
+void DapProcessor::handleResponse(QByteArray& input){
     qDebug() << "Response recieved!!";
     qDebug().noquote() << input;
-    QJsonObject response = deserialize(input);
-    if (response.value("type").toString() != "response" || !response.value("success").toBool()) {
-        return;
+    QJsonObject response;
+    while (!(response = deserialize(input)).isEmpty()) {
+        if (response.value("type").toString() != "response" || !response.value("success").toBool()) {
+            continue;
+        }
+        if(response.value("command").toString() == "initialize"){
+            m_session.emplace(response);
+            qDebug() << "Session successfully initialized";
+            QTimer::singleShot(5000, this, &DapProcessor::shutdown);
+            continue;
+        }
+        if(response.value("command").toString() == "disconnect"){
+            qDebug()<< "Received disconnect";
+            m_process->closeWriteChannel();
+        }
     }
-    if(response.value("command").toString() == "initialize"){
-        m_session.emplace(response);
-        qDebug() << "Session successfully initialized";
-        QTimer::singleShot(5000, this, &DapProcessor::shutdown);
-
-        return;
-    }
-
-    if(response.value("command").toString() == "disconnect"){
-        qDebug()<< "Received disconnect";
-        m_process->closeWriteChannel();
-    }
-
 }
-QJsonObject DapProcessor::deserialize(const QByteArray& input){
+QJsonObject DapProcessor::deserialize(QByteArray& input){
     qsizetype headerEnd = input.indexOf("\r\n\r\n");
-    if (headerEnd == -1) {
-        qDebug() << "Incomplete DAP header";
-        return{};
-    }
-    QByteArray payload = input.mid(headerEnd + 4);
+    if (headerEnd == -1) { return{}; }
+    QByteArray header = input.sliced(0,headerEnd);
+    if(!header.startsWith("Content-Length: ")){ return{}; }
+    qsizetype byteCountLocation = header.indexOf(" ");
+    if(byteCountLocation == -1){ return{}; }
+    bool okay;
+    int byteCount = header.sliced(byteCountLocation + 1).toInt(&okay);
+    if(!okay || byteCount <= 0){ return{}; }
+    if (input.size() - (headerEnd + 4) < byteCount) { return {}; }
+    QByteArray payload = input.mid(headerEnd + 4, byteCount);
+    input.remove(0, headerEnd + 4 + byteCount);
     QJsonParseError error{};
     QJsonDocument temp = QJsonDocument::fromJson(payload, &error);
     if(error.error != QJsonParseError::NoError || temp.isNull() || !temp.isObject()){
